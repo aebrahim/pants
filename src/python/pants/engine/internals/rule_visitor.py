@@ -18,6 +18,7 @@ import typing_extensions
 
 from pants.base.exceptions import RuleTypeError
 from pants.engine.internals.native_engine import RuleCallTrampoline
+from pants.engine.internals.rule_scan_cache import RULE_SCAN_CACHE
 from pants.engine.internals.selectors import (
     AwaitableConstraints,
     concurrently,
@@ -118,6 +119,8 @@ def _scan_module(module: ModuleType) -> _ModuleScan:
 
 
 def release_module_scans() -> None:
+    if RULE_SCAN_CACHE is not None:
+        RULE_SCAN_CACHE.flush()
     with _rule_descriptors_lock:
         for module in list(sys.modules.values()):
             if module is not None and hasattr(module, PANTS_RULE_SCAN_MODULE_KEY):
@@ -456,4 +459,6 @@ class _AwaitableCollector(ast.NodeVisitor):
 
 @memoized
 def collect_awaitables(func: Callable) -> list[AwaitableConstraints]:
-    return _AwaitableCollector(func).awaitables
+    if RULE_SCAN_CACHE is None:
+        return _AwaitableCollector(func).awaitables
+    return RULE_SCAN_CACHE.get_or_compute(func, lambda: _AwaitableCollector(func).awaitables)
